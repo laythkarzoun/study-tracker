@@ -137,3 +137,125 @@ To repeat the checks manually, use a disposable clone with default ports, Bash, 
 ~~~sh
 CHROME_BIN="$(command -v google-chrome)" bash checks/compose.sh
 ~~~
+
+## Local verification · direct API and Vite
+
+A fresh Git clone was tested with Node 26.15.1, local MongoDB 7.0.14 and Chromium. The two seed runs each printed `Courses: 2 Tasks: 5`. The following 25 HTTP checks ran on the development API. The transcript retains the status line and body of each response. The browser check ran before the final DELETE.
+
+~~~text
+$ python checks/refresh.py http://localhost:5173/courses/6b369028a409d3932a23a4db /tmp/chromium
+Reloaded http://localhost:5173/courses/6b369028a409d3932a23a4db in Chromium. HTTP 200. Heading: Web Programming. Visible tasks: 4. The task 'Check deep links' remained visible.
+~~~
+
+<details>
+<summary>Local curl commands and actual responses</summary>
+
+~~~text
+$ curl -sS -i -X GET http://localhost:3000/api/courses
+HTTP/1.1 200 OK
+[{"name":"Database Systems","code":"DB201","createdAt":"2026-12-31T17:26:00.864Z","updatedAt":"2026-12-31T17:26:00.864Z","id":"6b369028a409d3932a23a4df"},{"name":"Web Programming","code":"WEB101","createdAt":"2026-12-31T17:26:00.845Z","updatedAt":"2026-12-31T17:26:00.845Z","id":"6b369028a409d3932a23a4db"}]
+
+$ curl -sS -i -X POST http://localhost:3000/api/tasks -H Content-Type:\ application/json --data \{
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Invalid JSON","details":[]}}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks/bad
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Invalid id","details":[]}}
+
+$ curl -sS -i -X GET http://localhost:3000/api/courses/000000000000000000000000
+HTTP/1.1 404 Not Found
+{"error":{"status":404,"message":"Course not found","details":[]}}
+
+$ curl -sS -i -X POST http://localhost:3000/api/tasks -H Content-Type:\ application/json --data \{\"course\":\"000000000000000000000000\"\,\"title\":\"Orphan\"\}
+HTTP/1.1 404 Not Found
+{"error":{"status":404,"message":"Course does not exist","details":[]}}
+
+$ curl -sS -i -X POST http://localhost:3000/api/courses -H Content-Type:\ application/json --data \{\"name\":\"X\"\,\"code\":\"SHORT\"\}
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Validation failed","details":[{"field":"name","message":"Path `name` (`X`, length 1) is shorter than the minimum allowed length (2)."}]}}
+
+$ curl -sS -i -X POST http://localhost:3000/api/courses -H Content-Type:\ application/json --data \{\"name\":\"Conflict\"\,\"code\":\"\ web101\ \"\}
+HTTP/1.1 409 Conflict
+{"error":{"status":409,"message":"Duplicate value","details":[{"field":"code","message":"Course code already exists"}]}}
+
+$ curl -sS -i -X DELETE http://localhost:3000/api/courses/6b369028a409d3932a23a4db
+HTTP/1.1 409 Conflict
+{"error":{"status":409,"message":"Delete the tasks in this course first","details":[]}}
+
+$ curl -sS -i -X GET http://localhost:3000/api/unknown
+HTTP/1.1 404 Not Found
+{"error":{"status":404,"message":"Cannot GET /api/unknown","details":[]}}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks\?limit=51
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Invalid pagination","details":[]}}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks\?status=late
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Invalid status","details":[]}}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks\?course=oops
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Invalid id","details":[]}}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks\?status=done
+HTTP/1.1 200 OK
+{"items":[{"title":"Draw the course relationship","course":{"name":"Database Systems","code":"DB201","id":"6b369028a409d3932a23a4df"},"status":"done","createdAt":"2026-12-31T17:26:00.868Z","updatedAt":"2026-12-31T17:26:00.868Z","id":"6b369028a409d3932a23a4e1"},{"title":"Sketch the task filters","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"done","createdAt":"2026-12-31T17:26:00.859Z","updatedAt":"2026-12-31T17:26:00.859Z","id":"6b369028a409d3932a23a4dd"}],"page":1,"limit":10,"total":2}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks\?course=6b369028a409d3932a23a4db
+HTTP/1.1 200 OK
+{"items":[{"title":"Check deep links","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"todo","createdAt":"2026-12-31T17:26:00.862Z","updatedAt":"2026-12-31T17:26:00.862Z","id":"6b369028a409d3932a23a4de"},{"title":"Sketch the task filters","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"done","createdAt":"2026-12-31T17:26:00.859Z","updatedAt":"2026-12-31T17:26:00.859Z","id":"6b369028a409d3932a23a4dd"},{"title":"Test the course form","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"doing","createdAt":"2026-12-31T17:26:00.856Z","updatedAt":"2026-12-31T17:26:00.856Z","id":"6b369028a409d3932a23a4dc"}],"page":1,"limit":10,"total":3}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks\?page=2\&limit=2
+HTTP/1.1 200 OK
+{"items":[{"title":"Check deep links","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"todo","createdAt":"2026-12-31T17:26:00.862Z","updatedAt":"2026-12-31T17:26:00.862Z","id":"6b369028a409d3932a23a4de"},{"title":"Sketch the task filters","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"done","createdAt":"2026-12-31T17:26:00.859Z","updatedAt":"2026-12-31T17:26:00.859Z","id":"6b369028a409d3932a23a4dd"}],"page":2,"limit":2,"total":5}
+
+$ curl -sS -i -X POST http://localhost:3000/api/courses -H Content-Type:\ application/json --data \{\"name\":\"Practice\ course\"\,\"code\":\"tmp42\"\}
+HTTP/1.1 201 Created
+{"name":"Practice course","code":"TMP42","createdAt":"2026-12-31T17:26:03.630Z","updatedAt":"2026-12-31T17:26:03.630Z","id":"6b36902ba6fab6e2b783a23f"}
+
+$ curl -sS -i -X PATCH http://localhost:3000/api/courses/6b36902ba6fab6e2b783a23f -H Content-Type:\ application/json --data \{\"name\":\"Updated\ course\"\}
+HTTP/1.1 200 OK
+{"name":"Updated course","code":"TMP42","createdAt":"2026-12-31T17:26:03.630Z","updatedAt":"2026-12-31T17:26:03.656Z","id":"6b36902ba6fab6e2b783a23f"}
+
+$ curl -sS -i -X PATCH http://localhost:3000/api/courses/6b36902ba6fab6e2b783a23f -H Content-Type:\ application/json --data \{\"code\":\"web101\"\}
+HTTP/1.1 409 Conflict
+{"error":{"status":409,"message":"Duplicate value","details":[{"field":"code","message":"Course code already exists"}]}}
+
+$ curl -sS -i -X PATCH http://localhost:3000/api/courses/6b36902ba6fab6e2b783a23f -H Content-Type:\ application/json --data \{\"name\":\"x\"\}
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Validation failed","details":[{"field":"name","message":"Path `name` (`x`, length 1) is shorter than the minimum allowed length (2)."}]}}
+
+$ curl -sS -i -X DELETE http://localhost:3000/api/courses/6b36902ba6fab6e2b783a23f
+HTTP/1.1 204 No Content
+
+
+$ curl -sS -i -X POST http://localhost:3000/api/tasks -H Content-Type:\ application/json --data \{\"title\":\"Persistence\ check\"\,\"course\":\"6b369028a409d3932a23a4db\"\,\"id\":\"000000000000000000000000\"\}
+HTTP/1.1 201 Created
+{"title":"Persistence check","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"todo","createdAt":"2026-12-31T17:26:03.747Z","updatedAt":"2026-12-31T17:26:03.747Z","id":"6b36902ba6fab6e2b783a240"}
+
+$ curl -sS -i -X PATCH http://localhost:3000/api/tasks/6b36902ba6fab6e2b783a240 -H Content-Type:\ application/json --data \{\"status\":\"late\"\}
+HTTP/1.1 400 Bad Request
+{"error":{"status":400,"message":"Validation failed","details":[{"field":"status","message":"`late` is not a valid enum value for path `status`."}]}}
+
+$ curl -sS -i -X PATCH http://localhost:3000/api/tasks/6b36902ba6fab6e2b783a240 -H Content-Type:\ application/json --data \{\"status\":\"doing\"\}
+HTTP/1.1 200 OK
+{"title":"Persistence check","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"doing","createdAt":"2026-12-31T17:26:03.747Z","updatedAt":"2026-12-31T17:26:03.799Z","id":"6b36902ba6fab6e2b783a240"}
+
+$ curl -sS -i -X GET http://localhost:3000/api/tasks/6b36902ba6fab6e2b783a240
+HTTP/1.1 200 OK
+{"title":"Persistence check","course":{"name":"Web Programming","code":"WEB101","id":"6b369028a409d3932a23a4db"},"status":"doing","createdAt":"2026-12-31T17:26:03.747Z","updatedAt":"2026-12-31T17:26:03.799Z","id":"6b36902ba6fab6e2b783a240"}
+
+$ curl -sS -i -X DELETE http://localhost:3000/api/tasks/6b36902ba6fab6e2b783a240
+HTTP/1.1 204 No Content
+
+
+~~~
+
+</details>
+
+<!-- COMPOSE-RESULTS -->
+## Section 7 · Docker Compose verification
+
+Pending a successful Verify Study Tracker run. The development transcript above covers the API only. Docker-specific results will replace this paragraph when the workflow completes.
