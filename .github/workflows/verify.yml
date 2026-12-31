@@ -18,6 +18,8 @@ jobs:
           /tmp/browser-check/bin/pip install playwright
           echo /tmp/browser-check/bin >> "$GITHUB_PATH"
           echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Check port exposure before starting services
+        run: docker compose config --format json | bash checks/ports.sh
       - name: Build from a clean checkout
         run: docker compose up -d --build
       - name: Verify stack and collect terminal output
