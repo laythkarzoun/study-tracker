@@ -1,0 +1,49 @@
+name: Verify Study Tracker
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated database and browser
+        run: |
+          sed "s/^MONGO_INITDB_ROOT_PASSWORD=$/MONGO_INITDB_ROOT_PASSWORD=$(openssl rand -hex 24)/" .env.example > .env
+          python3 -m venv /tmp/browser-check
+          /tmp/browser-check/bin/pip install playwright
+          echo /tmp/browser-check/bin >> "$GITHUB_PATH"
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Build from a clean checkout
+        run: docker compose up -d --build
+      - name: Verify stack and collect terminal output
+        run: |
+          set -o pipefail
+          bash checks/compose.sh | tee /tmp/evidence.txt
+          sed -i '/^<!-- COMPOSE-RESULTS -->/,$d' README.md
+          echo '<!-- COMPOSE-RESULTS -->' >> README.md
+          echo '## Section 7 · Docker Compose verification' >> README.md
+          echo >> README.md
+          echo "Tested commit $GITHUB_SHA on $(date -u). Only HTTP status lines and bodies are retained for API calls." >> README.md
+          echo '~~~text' >> README.md
+          cat /tmp/evidence.txt >> README.md
+          echo '~~~' >> README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-readme
+          path: README.md
+      - name: Record verified output on main
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "Record Compose verification for ${GITHUB_SHA:0:8}"
+          git push origin HEAD:main
+      - name: Stop the disposable stack
+        if: always()
+        run: docker compose down
